@@ -1,0 +1,733 @@
+//slim -d QKprop=0.9 -d seed=123 -m -l -d wdz_size=0.01 -d self_s=0.01 -d coop_s=0.01 -d alt_s=0.01 -d spite_s=0.01
+
+// Modeling supercolonial invasive Argentine ants (Linepithema humile) (for example, the California supercolony)
+
+initialize() {
+	initializeSLiMModelType("nonWF");
+	initializeSLiMOptions(keepPedigrees=T, dimensionality="xy"); // introducing spatial layer
+	defineConstant("WD", "/global/scratch/users/kailey_ferger/unicoloniality_sims/param_perturb/worker_disp/altruistic/");
+	setSeed(seed);
+	defineConstant("prop_male_disp", 0.0);
+	defineConstant("prop_female_disp", 0.0);
+	defineConstant("simID", getSeed()); 
+	defineConstant("K", 2000);
+	defineConstant("wdz_size", 0.0);
+	defineConstant("mut_type", "altruistic");
+	defineConstant("alt_scaling_factor", 0.1);
+	defineConstant("starting_p1_size", 30);
+	defineConstant("s", 0.01);
+	defineConstant("male_female_ratio", 1); //ie.5:1
+	defineConstant("R", 15); // reproduction rate for use in logistic growth model
+	defineConstant("M", K / (R - 1)); // model parameter
+	defineConstant("mating_range", 0.1);
+//	defineConstant("gyny", 1.0); //monogyne vs polygyne nests
+
+	initializeMutationType("m1", 1, "f", 0.0); //neutral
+//	initializeMutationType("m2", 1, "e", 0.01); // beneficial muts
+	initializeMutationType("m2", 0, "f", s); // beneficial muts
+	initializeMutationType("m3", 1, "g", -0.05, 0.2); // deleterious
+	initializeMutationType("m4", 1, "f", 0.0); // altruistic/selfish mutations
+	initializeMutationType("m5", 1, "f", 0.0); // neutral muts to compare selfish muts against 
+	
+	m1.convertToSubstitution = T;
+	m2.convertToSubstitution = T;
+	m3.convertToSubstitution = T;
+	m4.convertToSubstitution = T;
+	m5.convertToSubstitution = T;
+	
+	m1.haploidDominanceCoeff = 1.0;
+	m2.haploidDominanceCoeff = 1.0;
+	m3.haploidDominanceCoeff = 1.0;
+	m4.haploidDominanceCoeff = 1.0;
+	m5.haploidDominanceCoeff = 1.0;
+	
+	initializeGenomicElementType("g1", c(m1,m2,m3,m4,m5), c(0.5,0.01,0.95,0.05,0.05)); 
+//	initializeGenomicElementType("g1", m2, 1.0); 
+	initializeGenomicElement(g1, 0, 999999); ///start with short length of 10000
+
+	initializeMutationRate(1e-8); //keeping these as standard values for now
+	initializeRecombinationRate(1e-6);
+	initializeSex("A"); //explicitly track each sex (queens vs male reproductives)
+	
+	initializeInteractionType(1, "xy", reciprocal=T, maxDistance=1.5); //By default, the interaction strength is 1.0 for all interactions within maxDistance
+	
+	initializeInteractionType(2, "xy", reciprocal=T, maxDistance=0.2); //check size
+	i2.setInteractionFunction("n", 1, mating_range); //? check
+	
+	//male dispersal
+	initializeInteractionType(3, "xy", reciprocal=T, maxDistance=0.01);
+	i3.setInteractionFunction("n", 1, 0.01*0.5); 
+
+	//female dispersal
+	initializeInteractionType(4, "xy", reciprocal=T, maxDistance=0.01);
+	i4.setInteractionFunction("n", 1, 0.01*0.5);
+	
+	//male density regulator 
+	initializeInteractionType(5, "xy", reciprocal=T, maxDistance=0.01);
+
+}
+
+function(float)assignNewLoc(float xy_coord, float dist_from_mom) {
+	do new_pos = xy_coord + rnorm(2, 0, dist_from_mom); 													
+	while (!p1.pointInBounds(new_pos) | 
+	(i3.neighborCountOfPoint(new_pos, p1) > 100));
+	return new_pos;
+}
+
+1 first() {
+	sim.addSubpop("p1", asInteger(K/2), sexRatio=0.0, haploid=F); //add only female individuals, each is focal point of nests
+	sim.addSubpop("p456", asInteger(K/2), sexRatio=1.0, haploid=T); //temporary male reproductive subpop
+	sim.addSubpop("p1000", 0); //cold storage males
+	sim.addSubpop("p123", 0); //tracking fitness 
+	sim.addSubpop("p234", 0); //tracking fitness 
+//	logfile = community.createLogFile(WD + "run03-17-25_wd" + wdz_size + "_alt_alpha" + alpha + 
+//		"_wdz_cons" + scaleFactor_cons + "_seed" + seed + ".log", logInterval=100);
+//	logfile.addCustomColumn("gen", "sim.cycle");
+//	logfile.addCustomColumn("m4_counts", "size(new_queens.uniqueMutationsOfType(m4))");
+//	logfile.addCustomColumn("m5_counts", "size(new_queens.uniqueMutationsOfType(m5))");
+
+	defineGlobal("OG_queen_locations", Dictionary());
+	starting_locations =  p1.pointUniform(starting_p1_size); //sample starting_p1_size random (x,y) coords for all queens to disperse into 
+	for (i in seq(0,starting_p1_size-1)) {
+		index = i*2;
+		OG_queen_locations.setValue(i, c(starting_locations[index], starting_locations[index+1]));
+	}
+	
+	//initialize queen spatial positions to reside in 1 of 30 OG nests
+	for (ind in p1.individuals) {
+		index = sample(seq(0,starting_p1_size-1), 1);
+		pos = OG_queen_locations.getValue(index) + rnorm(2, 0, 0.01);
+		ind.setSpatialPosition(pos);
+		ind.tag = index; //tag reflects nest ID (index)
+	}
+
+	//initialize male spatial positions to reside in 1 of 30 OG nests
+	for (ind in p456.individuals) {
+		index = sample(seq(0,starting_p1_size-1), 1);
+		pos = OG_queen_locations.getValue(index) + rnorm(2, 0, 0.01);
+		ind.setSpatialPosition(pos);		
+		ind.tag = index; //tag reflects nest ID (index)
+	}
+
+	queens = p1.subsetIndividuals(sex="F");
+	queens.tagL0 = F;
+	males = p456.subsetIndividuals(sex="M");
+	males.tagL0 = F; //not yet mated
+	
+	defineGlobal("mut_dict", Dictionary());
+	defineGlobal("fitnessScale", 1);
+	defineGlobal("worker_ben_killed_count", 0);
+	defineGlobal("worker_del_killed_count", 0);
+	defineGlobal("worker_neut_killed_count", 0);
+	defineGlobal("queen_ben_killed_count", 0);
+	defineGlobal("queen_del_killed_count", 0);
+	defineGlobal("queen_neut_killed_count", 0);
+	
+	defineGlobal("OG_queen_indexes", Dictionary());
+	defineGlobal("track_neutrals", 0);
+	defineGlobal("track_beneficials", 0);
+	defineGlobal("queens_that_mated", 0);
+	defineGlobal("males_that_mated", 0);
+	defineGlobal("wdz_size_thresh", asInteger(K/(2*5)));
+}
+	
+1: first() { //this will occur before the reproduction event in reproduction() block each generation, starting with generation 2
+
+	defineGlobal("total_inds_killed", 0);
+	defineGlobal("queen_total_killed_count", 0);
+	defineGlobal("worker_total_killed_count", 0);
+	defineGlobal("fitness_effects", NULL);
+	defineGlobal("male_polyandry", Dictionary());
+	defineGlobal("track_litter_size", 0);
+	defineGlobal("track_pop_size", 0);
+	defineGlobal("track_females", 0);
+	defineGlobal("track_wdz_impurity", 0);
+	defineGlobal("nest_ids", c());
+	defineGlobal("male_fitness", c());
+	defineGlobal("fitness_tracking_wdz", c());
+	defineGlobal("fitness_tracking_nonwdz", c());
+//	defineGlobal("queens_that_mated", 0);
+//	defineGlobal("males_that_mated", 0);
+
+//	catn("generation " + sim.cycle);
+	
+	//activate worker dispersal zone interactions
+	i1.evaluate(p1);
+	i5.evaluate(c(p1, p456));
+	i4.evaluate(p456); //have dispersing males follow mothers through males
+
+
+	queens = p1.subsetIndividuals(sex="F");
+	males = p456.individuals;
+
+	for (queen in queens) {
+		wdz = i5.nearestNeighbors(queen, size(p1.individuals)+1);
+		migration_size = asInteger(wdz_size_thresh / 10);
+		if (size(wdz) > wdz_size_thresh) {
+			curr_wdz_size = size(wdz);
+			while (curr_wdz_size / wdz_size_thresh > 1){
+				new_pos_pid = sample(seq(0,starting_p1_size-1), 1);			
+				curr_wdz_size = curr_wdz_size - migration_size;
+				migrating_sample = sample(wdz, migration_size); //choose x inds to go to a new place
+				migrating_sample.setSpatialPosition(OG_queen_locations.getValue(new_pos_pid) + rnorm(2, 0, 0.02));
+				migrating_sample.tag = new_pos_pid; //tags correspond to pedigree ID of queen whose (original) nest they're now associated with
+			}
+		}
+	}
+	//if females disperse from natal nest, we need a male density regulator
+	if (prop_male_disp == 0) {
+		for (male in males) {
+			wdz = i5.nearestNeighbors(male, size(p456.individuals)+1);
+			migration_size = asInteger(wdz_size_thresh / 10);
+			if (size(wdz) > wdz_size_thresh) {
+				curr_wdz_size = size(wdz);
+				while (curr_wdz_size / wdz_size_thresh > 1) {
+					new_pos_pid = sample(seq(0,starting_p1_size-1), 1);				
+					curr_wdz_size = curr_wdz_size - migration_size;
+					migrating_sample = sample(wdz, migration_size); //choose x inds to go to a new place
+					migrating_sample.setSpatialPosition(OG_queen_locations.getValue(new_pos_pid) + rnorm(2, 0, 0.02));
+					migrating_sample.tag = new_pos_pid; //tags correspond to pedigree ID of queen whose (original) nest they're now associated with
+				}
+			}
+		}
+	}
+}
+
+2: first() {
+	//set up fitness sampling for queen reproductives
+	queens = p1.individuals;
+	is_queen = (queens.age == 1);
+	queen_fit = p1.cachedFitness(NULL);
+	queenWeights = queen_fit[is_queen];
+	sampledQueens = sample(queens, asInteger(K/2), replace = T, weights = queenWeights);
+	p1000.takeMigrants(sampledQueens); ///p1000 now only holding queens with higher fitness for reproduction
+//	sampledFemale_fit = p1000.cachedFitness(NULL);
+	
+//	catn("p1 fitness: " + (sum(p1.cachedFitness(NULL)) / size(p1.cachedFitness(NULL))));
+//	catn("p1000 fitness: " + (sum(sampledFemale_fit) / size(sampledFemale_fit)));
+//	catn("fitness diff: " + ((sum(p1.cachedFitness(NULL)) / size(p1.cachedFitness(NULL))) - (sum(sampledFemale_fit) / size(sampledFemale_fit))));
+	
+//	if (sim.cycle % 100 == 0) {
+//
+//		avg_m4_sampled_fems = size(p1000.individuals.uniqueMutationsOfType(m4)) / size(p1000.individuals);
+//		avg_m5_sampled_fems = size(p1000.individuals.uniqueMutationsOfType(m5)) / size(p1000.individuals);
+//		avg_m4_unsampled_fems = size(p1.individuals.uniqueMutationsOfType(m4)) / size(p1.individuals);
+//		avg_m5_unsampled_fems = size(p1.individuals.uniqueMutationsOfType(m4)) / size(p1.individuals);
+//		
+//		catn(sim.cycle + " sampled females m4 muts: " + avg_m4_sampled_fems + " fitness: " + sum(sampledFemale_fit) / size(sampledFemale_fit));
+//		catn(sim.cycle + " unsampled females m4 muts: " + avg_m4_unsampled_fems + " fitness: " + sum(p1.cachedFitness(NULL)) / size(p1.cachedFitness(NULL)));
+//	}
+	
+	//activate density regulation mechanism
+	i3.evaluate(p1); //have dispersing males follow mothers
+	i4.evaluate(p456); //have dispersing males follow mothers through males
+	i2.evaluate(c(p456, p1000)); // activate mate choice interactions
+}
+
+2: reproduction() { // production of new queens
+	queens = p1.subsetIndividuals(sex="F", minAge=1);
+	queens_size = size(queens);
+	avg_litter_size = 0;
+	prop_queens_mating = queens_size;
+
+	fem_inds = p1.individuals;
+	male_inds = p456.individuals;
+	is_female = (fem_inds.age == 1);
+	is_male = (male_inds.age == 1);
+	females = fem_inds[is_female];
+	males = male_inds[is_male];
+//
+	fem_fit = p1.cachedFitness(NULL);
+	male_fit = p456.cachedFitness(NULL);
+	femWeights = fem_fit[is_female];
+	maleWeights = male_fit[is_male];
+	defineGlobal("male_fitness", maleWeights);
+	
+	sampledMales = sample(males, asInteger(K/2), replace = T, weights = maleWeights);
+	queens_prod_queens = size(p1000.subsetIndividuals(sex="F", minAge=1));
+
+	///MALE 	PRODUCTION
+	sampledFemales = sample(p1000.individuals, asInteger(K/2), replace=T);
+	for (sampledFemale in sampledFemales) {
+		for (i in seqLen(male_female_ratio)) { 
+			breaks = sim.chromosome.drawBreakpoints(sampledFemale);
+			if (rbinom(1, 1, 0.5))
+				offspring = p456.addRecombinant(strand1 = sampledFemale.genome1,
+					strand2 = sampledFemale.genome2,
+					breaks1 = breaks,
+					strand3 = NULL,
+					strand4 = NULL,
+					breaks2 = NULL,
+					sex = "M");
+			else
+				offspring = p456.addRecombinant(strand1 = sampledFemale.genome2,
+					strand2 = sampledFemale.genome1,
+					breaks1 = breaks,
+					strand3 = NULL,
+					strand4 = NULL,
+					breaks2 = NULL,
+					sex = "M");
+				
+			offspring.tagL0 = F;	
+			
+	//set spatial dispersal
+			chance_offspring_disp = prop_male_disp; //modulates the proportion of offspring that remain in natal nest vs join another
+			if (runif(1) < chance_offspring_disp){
+				do { rand_index = sample(seq(0,starting_p1_size-1), 1);
+					pos = OG_queen_locations.getValue(rand_index) + rnorm(2, 0, 0.01); }
+				while (!p1.pointInBounds(pos) | 
+				(i3.neighborCountOfPoint(pos, p1) < 1) | 
+				(rand_index == sampledFemale.tag));
+				offspring.setSpatialPosition(pos);
+				offspring.tag = rand_index; //assign new nest ID to offspring after dispersal there
+			}
+			else {
+				do pos = OG_queen_locations.getValue(sampledFemale.tag) + rnorm(2, 0, 0.01);
+				while (!p1.pointInBounds(pos) | 
+				(i3.neighborCountOfPoint(pos, p1) > queens_prod_queens*0.0005));
+				offspring.setSpatialPosition(pos);
+				offspring.tag = sampledFemale.tag; //assign natal nest ID to offspring
+			}
+		}
+	}
+	
+	///FEMALE 	PRODUCTION
+	sampledFemales_prod_fems_m4 = 0;
+	sampledFemales_prod_fems_m5 = 0;
+	for (i in seqAlong(sampledMales)) {
+	
+		sampledMale = sampledMales[i];
+		sampledMale.tagL0 = T;
+		sampledFemale = i2.drawByStrength(sampledMales[i], 1, p1000);
+		if (!sampledFemale.size()) {
+			sampledFemale = sample(p1000.individuals, 1); //if female can't find male near her, sample one randomly
+		}
+		sampledFemale.tagL0 = T;
+		breaks = sim.chromosome.drawBreakpoints(sampledFemale);
+		
+		if (rbinom(1, 1, 0.5))
+			offspring = p1.addRecombinant(strand1 = sampledFemale.genome1,
+			strand2 = sampledFemale.genome2,
+			breaks1 = breaks,
+			strand3 = sampledMale.genome1,
+			strand4 = NULL,
+			breaks2 = NULL,
+			sex = "F");
+		else
+			offspring = p1.addRecombinant(strand1 = sampledFemale.genome2,
+			strand2 = sampledFemale.genome1,
+			breaks1 = breaks,
+			strand3 = sampledMale.genome1,
+			strand4 = NULL,
+			breaks2 = NULL,
+			sex = "F");
+		offspring.tagL0 = F;		
+		
+		//set spatial dispersal
+		chance_offspring_disp = prop_female_disp; //modulates the proportion of offspring that remain in natal nest vs join another
+		if (runif(1) < chance_offspring_disp){
+			do { rand_index = sample(seq(0,starting_p1_size-1), 1);
+				pos = OG_queen_locations.getValue(rand_index) + rnorm(2, 0, 0.01);
+				neighbor_count = i4.neighborCountOfPoint(pos, p456);}
+			
+			while (!p1.pointInBounds(pos) | 
+			(neighbor_count < 1) | 
+			(rand_index == sampledFemale.tag));
+			offspring.setSpatialPosition(pos);
+			offspring.tag = rand_index; //assign new nest ID to offspring after dispersal there
+		}
+		else {
+			do pos = OG_queen_locations.getValue(sampledFemale.tag) + rnorm(2, 0, 0.01);
+			while (!p1.pointInBounds(pos) | 
+			(i3.neighborCountOfPoint(pos, p1) > queens_prod_queens*0.0005));
+			offspring.setSpatialPosition(pos);
+			offspring.tag = sampledFemale.tag; //assign natal nest ID to offspring
+		}
+	}
+		
+	self.active = 0;
+}
+
+early() { //adapted from SLiM manual section 16.22
+	new_queens = p1.subsetIndividuals(sex="F", maxAge=0);
+	new_males = p456.subsetIndividuals(sex="M", maxAge=0);
+	
+	old_queens = p1000.subsetIndividuals(sex="F", minAge=1);
+	queen_mothers = old_queens[old_queens.tagL0 == T];
+	defineGlobal("queens_that_mated", queens_that_mated + size(queen_mothers));
+	old_males = p456.subsetIndividuals(sex="M", minAge=1);
+	male_fathers = old_males[old_males.tagL0 == T];
+	defineGlobal("males_that_mated", males_that_mated + size(male_fathers));
+
+// now move queens back to p1 subpop
+	p1.takeMigrants(old_queens);
+
+	new_males = p1000.subsetIndividuals(maxAge=0);
+	defineGlobal("fitness_before", size(new_queens)+size(new_males));
+
+	//counting nests
+	all_nests = unique(p1.individuals.tag);
+	defineGlobal("nest_ids", all_nests);
+}
+
+early() {
+	i1.evaluate(p1);
+}
+
+function (integer)inheritMutations(integer muts1, integer muts2) {
+    // Find shared mutations
+	shared_mutations = setIntersection(muts1, muts2);
+   queen_only = setDifference(muts1, muts2);
+   male_only = setDifference(muts2, muts1);
+    
+    // Track inherited mutations for offspring
+   offspring_mutations = c();
+    
+    //SHARED mutations
+	for (mutation in shared_mutations) {
+   	// Count mutation copies in each parent
+      female_copies = sum(muts1 == mutation);
+      male_copies = sum(muts2 == mutation);
+        
+        // Inheritance logic
+		if (female_copies == 1) {
+      	if (male_copies == 1) {
+         	// 50% chance of heterozygous, 50% chance of homozygous
+         	if (runif(1) < 0.5) {
+            	// Heterozygous - inherit one copy
+            	offspring_mutations = c(offspring_mutations, mutation);
+           	} 
+           	else {
+             // Homozygous - inherit two copies
+            	offspring_mutations = c(offspring_mutations, mutation, mutation);
+            }
+			}
+		}
+		else if (female_copies == 2) {
+			if (male_copies == 1) {
+      		// Always homozygous
+      		offspring_mutations = c(offspring_mutations, mutation, mutation);
+      	}      
+		} 
+	}
+    //QUEEN-ONLY mutations
+	for (mutation in queen_only) {
+   	female_copies = sum(muts1 == mutation);
+    	if (female_copies == 1) {
+    		// 50% chance of inheriting one copy
+      	if (runif(1) < 0.5) {
+         	offspring_mutations = c(offspring_mutations, mutation);
+         }
+    	}
+    	else if (female_copies == 2) {
+    		// always heterozygous
+      	offspring_mutations = c(offspring_mutations, mutation);
+		}
+    	
+	}
+	//MALE-ONLY mutations
+	for (mutation in male_only) {
+    // always heterozygous
+		offspring_mutations = c(offspring_mutations, mutation);	
+	}
+    
+   // Return total number of inherited mutation copies
+   return length(offspring_mutations);
+}
+
+
+//added 02/24/25
+function (float)calculateFitness(float x, float maxFitness, float alpha_r, float scaleFactor, string mutType) {
+    // Calculate the base fitness using the (1-e^(-x)) curve
+    baseFitness = 1 - exp(-x * scaleFactor);
+//    baseFitness = 1 / (1 + exp(-1 * (x-200) * scaleFactor));
+    
+    // Scale the fitness to the desired maximum
+    scaledFitness = baseFitness * maxFitness;
+//    catn("added fitness: " + alpha * scaledFitness);
+    
+    if (mutType == "altruistic") {
+    	weightedFitness = 1.0 + alpha_r * scaledFitness;
+    }
+    if (mutType == "selfish") {
+    	weightedFitness = 1.0 - alpha_r * scaledFitness;
+    }
+    
+    return weightedFitness;
+}
+
+
+fitnessEffect(p1) {
+
+//	//06/16/25 trying to mimic random sampling within a nest, like worker disp script
+//	a = 0.8602506980881277;
+	a = 18.866672196936094;
+//	b = 0.5540899527164216;
+	b = 6.722730603086154;
+//	loc = -10.313552377382859;
+	loc = -40.57668033923859;
+//	scale = 110.31355237738288;
+	scale = 147.9914898443863;
+	
+	//added 03/06/25
+	if (wdz_size == 0) { //wdz sampled from focal nest only
+		focal = p1.individuals[p1.individuals.tag == individual.tag];
+		
+//		do { wdz_sample_size_uts = rbeta(1, a, b);
+//		wdz_sample_size = asInteger(wdz_sample_size_uts * scale + loc); }
+//		while ((wdz_sample_size <= 0) | (size(focal) < wdz_sample_size));
+//		wdz_sample = sample(focal, wdz_sample_size, replace=F);
+//	}
+
+	//Added 06/17/25; was stalling out with prev while command
+		found = F;
+		for (i in seq(0,5)) {//try to find low enough wdz_sample_size 5x
+			do {wdz_sample_size_uts = rbeta(1, a, b);
+			wdz_sample_size = asInteger(wdz_sample_size_uts * scale + loc);}
+			while (wdz_sample_size <= 0);
+			if (size(focal) >= wdz_sample_size) {
+				found = T;
+//				catn(i + " Found, wdz_sample_size: " + wdz_sample_size + " focal: " + size(focal));
+				break; //quit the loop
+			}	
+		}
+		if (!found){
+//			catn("No suitable size found, using size=" + size(focal));
+			wdz_sample_size = size(focal); //sample size just nest size, suitable value from beta distn could not be found
+		}
+
+		wdz_sample = sample(focal, wdz_sample_size, replace=F);
+		wdz_sample = wdz_sample[wdz_sample.pedigreeID != individual.pedigreeID]; //omit self to prevent INF interaction distance
+	
+	}
+	
+	if (size(wdz_sample) <= 1)
+		return 1.0; //skip fitness calc if only self is present in wdz_sample
+	
+//	catn("wdz sample size: " + size(wdz_sample));
+	//added 03/25/25
+	male_inds = p456.individuals;
+	is_male = (male_inds.age == 1);
+	males = male_inds[is_male];
+	maleWeights = male_fitness;
+		
+	if (size(males) > 0) {
+		muts = c();
+		total_strengths = c();
+		fem_muts = individual.genomes.mutationsOfType(m4);
+
+		//calculate theoretical offspring mut count
+		D_count = asInteger((1 / gyny) * size(wdz_sample)); //number of 'direct' offspring to use
+//		catn("D count: " + D_count);
+		if (D_count >= 1) { //only calculate direct offspring muts if there are >0 D_count; otherwise do only random sampling like before
+//			D_count = 1; // sometimes count will round to 0 if wdz_sample is small
+			
+			D_sample = sample(wdz_sample, D_count, replace=F);
+			D_strengths = i1.interactionDistance(individual, D_sample); //calculate interaction strengths for direct sample
+			total_strengths = c(total_strengths, D_strengths);
+		
+			for (i in seq(1, D_count)) {
+				sampledMales = sample(males, 1, replace = T, weights = maleWeights);
+				male_muts = sampledMales.uniqueMutationsOfType(m4);
+				
+				if (size(fem_muts) > 0 | size(male_muts) > 0) {
+    				//if at least one has mutations
+    				offsp_muts = inheritMutations(fem_muts.id, male_muts.id);
+    				muts = c(muts, offsp_muts);
+//    				if (individual.pedigreeID % 7 == 0) { //subsample
+//						catn("female: ");
+//						catn(fem_muts.id);
+//						catn("male: ");
+//						catn(male_muts.id);
+//						catn("offspring: ");
+//						catn(muts); }
+				
+				} else {
+    				muts = c(muts, 0);
+				}
+			
+//				if (size(fem_muts) == 0) {
+//					if (size(male_muts) == 0) {
+//						muts = c(muts, 0); // offspring inherits no m4 muts
+////						catn("no parental muts: fem: " + size(fem_muts) + " male: " + size(male_muts) + " offspring: " + muts[size(muts)-1]);
+//						next;
+//					}
+//				}
+//			
+//				offsp_muts = inheritMutations(fem_muts.id, male_muts.id);
+//				catn("parental muts found: " + fem_muts.id + " " + male_muts.id);
+//				muts = c(muts, offsp_muts); //muts vector now represents wdz_sample_size of the same mut count (all nestmates are daughters of focal ind)
+			}
+
+//			catn((1 / gyny) * sum(muts));
+		}
+		
+		if (gyny > 1) {
+//			R_count = asInteger(wdz_sample_size*(1 - (1 / gyny))); //number of 'random' inds to sample for fitness function that aren't direct offspring
+			R_count = asInteger(size(wdz_sample) - D_count); //number of 'random' inds to sample for fitness function that aren't direct offspring
+//			catn("R count: " + R_count);
+			if (D_count > 0)
+				wdz_subset = setDifference(wdz_sample, D_sample); //only sample inds not already sampled in 'direct' function above
+			else
+				wdz_subset = wdz_sample;
+			R_sample = sample(wdz_subset, R_count, replace=F);
+						
+			R_strengths = i1.interactionDistance(individual, R_sample); //calculate interaction strengths for random sample
+			total_strengths = c(total_strengths, R_strengths); //append to final distance vector, preserving order
+			
+			R_muts = R_sample.countOfMutationsOfType(m4);
+//			
+//			catn("R muts:");
+//			catn((1 - (1 / gyny)) * sum(R_muts));
+			muts = c(muts, R_muts); //add these mutations to final mut vector
+		}
+//		pos_muts = c();
+//		for (mut in muts) {
+//			if (mut != 0)
+//				pos_muts = c(pos_muts, mut);
+//		}
+//		if (size(pos_muts) > 0)
+//			catn(pos_muts);
+//		catn("size muts: " + size(muts));
+//		catn("size interactions: " + size(total_strengths));
+//		muts = rep(offsp_muts, asInteger(size(wdz_sample)));
+		//added 02/24/25
+		
+		//keep this to have distance scaling be the same so that we can compare across scenarios
+//		total_strengths = i1.interactionDistance(individual, wdz_sample);
+	
+		// Calculate weights
+		if (size(total_strengths) > 0) {
+			// Calculate weights (inverting the distances so that the closest ind gets max weight)
+			invertedDistances = max(total_strengths) - total_strengths + min(total_strengths);
+			weights = invertedDistances / max(invertedDistances);
+
+			// Calculate the weighted sum
+			x = asFloat(sum(muts * (1 + weights)));
+		}
+	
+		else {
+			//return unweighted sum instead
+			x = asFloat(sum(muts));
+		}
+   
+   		// Set parameters
+   		maxFitness = 1.0;  // Maximum additional fitness
+//   		alpha = 0.1;    
+//   		scaleFactor_cons = 0.05;   // Weight factor; scaleFactor_cons
+   		alpha_r = 1*alpha;
+   		scaleFactor = 1 / (scaleFactor_cons * wdz_size_thresh); // Adjusts how quickly the curve approaches maxFitness
+
+    	// Calculate and return the fitness
+		fitnessEffect = calculateFitness(x, maxFitness, alpha_r, scaleFactor, mut_type);
+//  	 catn(fitnessEffect);
+//   	if (individual.pedigreeID % 7 == 0) //subsample
+//   		catn(fitnessEffect);		
+   		
+		return fitnessEffect;
+	}
+	
+	else { //no males yet
+		return 1.0;
+	}
+}
+
+
+survival() {
+	// non-overlapping generations, avoid fitness-based mortality
+	return (individual.age == 0);
+}
+
+survival() {
+	if (!surviving) {
+		if (individual.age > 0) {
+			if (individual.tagL0 == F) { //if dying ind is unmated
+				for (mut in individual.uniqueMutationsOfType(m1)) {
+					if (mut.originTick == sim.cycle - 1) { //if this mutation arose in this ind
+						defineGlobal("track_neutrals", track_neutrals - 1); //don't count mutations that were not transmitted
+					}
+				}
+				for (mut in individual.uniqueMutationsOfType(m2)) {
+					if (mut.originTick == sim.cycle - 1) { //if this mutation arose in this ind
+						defineGlobal("track_beneficials", track_beneficials - 1); //don't count mutations that were not transmitted
+					}
+				}
+			}
+		}
+	}
+	return NULL;
+}
+
+mutation(m1) {
+	defineGlobal("track_neutrals", track_neutrals + 1);
+	return T;
+}
+
+mutation(m2) {
+	defineGlobal("track_beneficials", track_beneficials + 1);
+	return T;
+}
+
+late() {
+	if (sim.cycle % 100 == 0) {
+//	if (sim.cycle % 10 == 0) {
+		new_queens = p1.subsetIndividuals(sex="F", maxAge=0);
+//		defineGlobal("m4_counts", m4_counts / size(new_queens.uniqueMutationsOfType(m4)));
+//		defineGlobal("m5_counts", m5_counts / size(new_queens.uniqueMutationsOfType(m5)));
+//		m4_muts = new_queens.countOfMutationsOfType(m4);
+//		m4_carriers = new_queens[m4_muts != 0]; //vector of all new queen m4 carriers 
+//		p123.takeMigrants(m4_carriers); //temp migration to calculate fitness
+//		avg_carrier_fitness = sum(p123.cachedFitness(NULL)) / size(p123.individuals);
+//		catn("Avg m4 carrier fitness: " + avg_carrier_fitness);
+//		p1.takeMigrants(p123.individuals); //migrate back
+//		
+//		m4_non_carriers = new_queens[m4_muts == 0]; //vector of all new queen m4 non-carriers 
+//		p234.takeMigrants(m4_non_carriers); //temp migration to calculate fitness
+//		avg_non_carrier_fitness = sum(p234.cachedFitness(NULL)) / size(p234.individuals);
+//		catn("Avg m4 non-carrier fitness: " + avg_non_carrier_fitness);
+//		p1.takeMigrants(p234.individuals); //migrate back		
+//		
+//		catn("Fitness difference (carrier-non): " + (avg_carrier_fitness - avg_non_carrier_fitness));
+//		logfile.logRow(); 
+		catn(sim.cycle + " m4 counts: " + size(new_queens.uniqueMutationsOfType(m4)));
+		catn(sim.cycle + " m5 counts: " + size(new_queens.uniqueMutationsOfType(m5)));
+	}
+}
+
+
+100000 late() { //running for 10 gen for testing purposes
+	catn(sim.cycle + " " + track_beneficials + " new beneficial mutations");
+	inds = sim.subpopulations.individuals;
+//	fixedCount = sim.substitutions.size();
+	
+	final_queens_that_mated = queens_that_mated / 100000;
+	catn("final queens that mated: " + final_queens_that_mated);
+	final_males_that_mated = males_that_mated / 100000;
+	catn("final males that mated: " + final_males_that_mated);
+	
+	total_subs = sim.substitutions;
+	ben_fixed = size(total_subs[total_subs.mutationType == m2]);
+	obs_sub_rate = ben_fixed / track_beneficials;
+	
+	neut_fixed = size(total_subs[total_subs.mutationType == m1]);
+	obs_neut_sub_rate = neut_fixed / track_neutrals;
+	catn("Obs neut fixation rate: " +   obs_neut_sub_rate);
+	neut_exp = track_neutrals * (1/(2*final_queens_that_mated + final_males_that_mated));
+	neut_rate_exp = neut_exp / track_neutrals;
+	catn("Exp neut fixation rate: " + neut_rate_exp);
+	
+	
+	alt_fixed = total_subs[total_subs.mutationType == m4];
+	catn("fixed " + mut_type + " muts: " + size(alt_fixed));
+	control_fixed = total_subs[total_subs.mutationType == m5];
+	catn("fixed control muts: " + size(control_fixed));
+//	
+	Ne = (9*final_queens_that_mated*final_males_that_mated) / (2*(2*final_queens_that_mated + final_males_that_mated));
+	catn("Ne " + Ne);
+	po = 1/(2*final_queens_that_mated + final_males_that_mated);
+	G_p = (1 - exp(-8*Ne*s*po/3)) / (1 - exp(-8*Ne*s/3));
+	catn("Obs ben fixation rate: " + obs_sub_rate);
+	catn("Exp ben fixation rate: " + G_p);
+//	sim.outputFixedMutations();
+	sim.simulationFinished(); 	
+}
