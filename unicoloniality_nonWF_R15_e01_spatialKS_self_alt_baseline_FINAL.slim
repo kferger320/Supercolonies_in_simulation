@@ -110,15 +110,6 @@ function(float)assignNewLoc(float xy_coord, float dist_from_mom) {
 		ind.tag = index; //tag reflects nest ID (index)
 	}
 
-//	
-//	p1.individuals.setSpatialPosition(p1.pointUniform(size(p1.individuals)));
-//	p1.individuals.setSpatialPosition(p1.pointUniform(starting_p1_size));
-//	defineGlobal("focal_points", p1.individuals.spatialPosition);
-//	p1inds = p1.individuals;
-//	p1inds.tag = -1;
-//	
-//	p456.individuals.setSpatialPosition(p456.pointUniform(size(p456.individuals)));
-
 	queens = p1.subsetIndividuals(sex="F");
 	queens.tagL0 = F;
 	males = p456.subsetIndividuals(sex="M");
@@ -140,15 +131,6 @@ function(float)assignNewLoc(float xy_coord, float dist_from_mom) {
 	defineGlobal("queens_that_mated", 0);
 	defineGlobal("males_that_mated", 0);
 	defineGlobal("wdz_size_thresh", asInteger(K/(2*5)));
-	
-//	counter = 0;
-//	for (ind in p1.individuals) {
-//		counter = counter + 1; //we start at 1 since row 0 is filler
-//		defineGlobal("OG_queen_locations", rbind(OG_queen_locations, c(ind.x, ind.y)));
-//		OG_queen_indexes.setValue(ind.pedigreeID, counter);
-//		ind.tag = ind.pedigreeID;
-////		ind.tagL0 = F; //indicates if already mated
-//	}
 }
 	
 1: first() { //this will occur before the reproduction event in reproduction() block each generation, starting with generation 2
@@ -182,10 +164,7 @@ function(float)assignNewLoc(float xy_coord, float dist_from_mom) {
 			curr_wdz_size = size(wdz);
 //			catn(sim.cycle + " queens migrating: " + curr_wdz_size);
 			while (curr_wdz_size / wdz_size_thresh > 1){
-				new_pos_pid = sample(seq(0,starting_p1_size-1), 1);
-//				new_pos = OG_queen_locations.getValue(new_pos_pid);
-//				new_pos_index = OG_queen_indexes.getValue(new_pos_pid);
-//				new_pos = OG_queen_locations[new_pos_index,];				
+				new_pos_pid = sample(seq(0,starting_p1_size-1), 1);			
 				curr_wdz_size = curr_wdz_size - migration_size;
 				migrating_sample = sample(wdz, migration_size); //choose x inds to go to a new place
 				migrating_sample.setSpatialPosition(OG_queen_locations.getValue(new_pos_pid) + rnorm(2, 0, 0.02));
@@ -203,10 +182,7 @@ function(float)assignNewLoc(float xy_coord, float dist_from_mom) {
 				curr_wdz_size = size(wdz);
 //				catn(sim.cycle + " males migrating: " + curr_wdz_size);
 				while (curr_wdz_size / wdz_size_thresh > 1) {
-					new_pos_pid = sample(seq(0,starting_p1_size-1), 1);
-//					new_pos = OG_queen_locations.getValue(new_pos_pid);
-//					new_pos_index = OG_queen_indexes.getValue(new_pos_pid);
-//					new_pos = OG_queen_locations[new_pos_index,];				
+					new_pos_pid = sample(seq(0,starting_p1_size-1), 1);			
 					curr_wdz_size = curr_wdz_size - migration_size;
 					migrating_sample = sample(wdz, migration_size); //choose x inds to go to a new place
 					migrating_sample.setSpatialPosition(OG_queen_locations.getValue(new_pos_pid) + rnorm(2, 0, 0.02));
@@ -272,13 +248,8 @@ reproduction(p1, "F") { //adapted from SLiM manual section 16.22; modeling rando
 	queens_size = size(queens);
 	avg_litter_size = 0;
 	prop_queens_mating = queens_size;
-//	
-//	queens = p1.subsetIndividuals(sex="F");
-//	males = 	p1000.subsetIndividuals(sex="M", minAge=1);
-//	num_pairs = min(size(queens), size(males));
-//	
+
 	fem_inds = p1.individuals;
-//	male_inds = p1000.individuals;
 	male_inds = p456.individuals;
 	is_female = (fem_inds.age == 1);
 	is_male = (male_inds.age == 1);
@@ -335,9 +306,6 @@ reproduction(p1, "F") { //adapted from SLiM manual section 16.22; modeling rando
 				offspring.tag = rand_index; //assign new nest ID to offspring after dispersal there
 			}
 			else { //stay in natal nest
-//				OG_coord = find_focal_point(sampledFemale.tag); //tag should reflect OG ped ID
-//				OG_coord = OG_queen_locations.getValue(sampledFemale.tag); //tag should reflect OG ped ID
-//				catn(sampledFemale.tag);
 				do pos = OG_queen_locations.getValue(sampledFemale.tag) + rnorm(2, 0, 0.01);
 				while (!p1.pointInBounds(pos) | 
 				(i3.neighborCountOfPoint(pos, p1) > queens_prod_queens*0.0005));
@@ -355,25 +323,14 @@ reproduction(p1, "F") { //adapted from SLiM manual section 16.22; modeling rando
 //	for (i in seqAlong(sampledFemalesDip)) {
 	for (i in seqAlong(sampledMales)) {
 	
-//		sampledFemale = sampledMales[i];
 		sampledMale = sampledMales[i];
-//		sampledFemale.tagL0 = T;
 		sampledMale.tagL0 = T;
-//		sampledMale = i2.drawByStrength(sampledFemalesDip[i], 1, p1000);
 		sampledFemale = i2.drawByStrength(sampledMales[i], 1, p1000);
-//		sampledMale = sample(p1000.individuals, 1);
-//		if (!sampledMale.size()) {
 		if (!sampledFemale.size()) {
-//			sampledMale = sample(p1.individuals, 1); //if female can't find male near her, sample one randomly
 			sampledFemale = sample(p1000.individuals, 1); //if female can't find male near her, sample one randomly
-//			catn(sim.cycle + " no female mate found, sampling");
 		}
 		
-//		sampledMale = sampledMales[i];
 		sampledFemale.tagL0 = T;
-//		sampledMale.tagL0 = T;
-//		sampledFemale.tag  = sampledFemale.tag + 1; //tracking mating occurrences
-//		sampledMale.tag  = sampledMale.tag + 1; //tracking mating occurrences
 		breaks = sim.chromosome.drawBreakpoints(sampledFemale);
 		
 		if (rbinom(1, 1, 0.5))
@@ -401,8 +358,6 @@ reproduction(p1, "F") { //adapted from SLiM manual section 16.22; modeling rando
 		chance_offspring_disp = prop_female_disp; //modulates the proportion of offspring that remain in natal nest vs join another
 		if (runif(1) < chance_offspring_disp){ //disperse to new nest
 			do { rand_index = sample(seq(0,starting_p1_size-1), 1);
-//				catn(rand_index);
-//				OG_coord = OG_queen_locations[rand_index,];
 				pos = OG_queen_locations.getValue(rand_index) + rnorm(2, 0, 0.01);
 				neighbor_count = i4.neighborCountOfPoint(pos, p456);}
 //				catn(sim.cycle + " pos: " + pos + " male neighbor count: " + neighbor_count);}
@@ -415,9 +370,6 @@ reproduction(p1, "F") { //adapted from SLiM manual section 16.22; modeling rando
 //			catn(sim.cycle + " random dispersal; mom nest: " + sampledFemale.tag + " new nest: " + rand_index);
 		}
 		else { //stay in natal nest
-//			catn(sim.cycle + " natal nest dispersal");
-//			OG_coord = find_focal_point(sampledFemale.tag); //tag should reflect OG ped ID
-//			OG_coord = OG_queen_locations.getValue(sampledFemale.tag); //tag should reflect natal nest ID
 			do pos = OG_queen_locations.getValue(sampledFemale.tag) + rnorm(2, 0, 0.01);
 			while (!p1.pointInBounds(pos) | 
 			(i3.neighborCountOfPoint(pos, p1) > queens_prod_queens*0.0005));
@@ -426,8 +378,6 @@ reproduction(p1, "F") { //adapted from SLiM manual section 16.22; modeling rando
 //			catn(sim.cycle + " natal nest dispersal; mom nest: " + sampledFemale.tag + " offspring nest: " + offspring.tag);
 		}
 	}
-
-//	}
 		
 	self.active = 0;
 }
@@ -436,29 +386,18 @@ early() { //adapted from SLiM manual section 16.22
 	new_queens = p1.subsetIndividuals(sex="F", maxAge=0);
 	new_males = p456.subsetIndividuals(sex="M", maxAge=0);
 	
-//	old_queens = p1.subsetIndividuals(sex="F", minAge=1);
 	old_queens = p1000.subsetIndividuals(sex="F", minAge=1);
 	queen_mothers = old_queens[old_queens.tagL0 == T];
-//	defineGlobal("queens_that_mated", size(queen_mothers));
 	defineGlobal("queens_that_mated", queens_that_mated + size(queen_mothers));
-//	defineGlobal("queens_that_mated", queens_that_mated + size(old_queens)); //polyandry
-//	old_males = p1000.subsetIndividuals(sex="M", minAge=1);
 	old_males = p456.subsetIndividuals(sex="M", minAge=1);
 	male_fathers = old_males[old_males.tagL0 == T];
-//	catn(sum(male_fathers.tag) / size(male_fathers));
-//	defineGlobal("males_that_mated", size(male_fathers));
 	defineGlobal("males_that_mated", males_that_mated + size(male_fathers));
-//	defineGlobal("males_that_mated", males_that_mated + size(old_males)); //polyandry
 
 // now move queens back to p1 subpop
 	p1.takeMigrants(old_queens);
 
 	new_males = p1000.subsetIndividuals(maxAge=0);
 	defineGlobal("fitness_before", size(new_queens)+size(new_males));
-//	catn(p1.individualCount + p1000.individualCount);
-//	p1.fitnessScaling = K / (p1.individualCount + p1000.individualCount);
-//	p1000.fitnessScaling = K / (p1.individualCount + p1000.individualCount);
-
 }
 
 early() {
@@ -470,9 +409,6 @@ function (float)calculateFitness(float x, float maxFitness, float alpha_r, float
     // Calculate the base fitness using the (1-e^(-x)) curve
     baseFitness = 1 - exp(-x * scaleFactor);
 	//Added 06/16/25 to match worker disp
-//    baseFitness = 1 / (1 + exp(-1 * (x-200) * scaleFactor));
-//    catn(baseFitness);
-
     
     // Scale the fitness to the desired maximum
     scaledFitness = baseFitness * maxFitness;
@@ -492,29 +428,14 @@ function (float)calculateFitness(float x, float maxFitness, float alpha_r, float
 fitnessEffect(p1) {
 
 //	//06/16/25 trying to mimic random sampling within a nest, like worker disp script
-//	a = 0.8602506980881277;
 	a = 18.866672196936094;
-//	b = 0.5540899527164216;
 	b = 6.722730603086154;
-//	loc = -10.313552377382859;
 	loc = -40.57668033923859;
-//	scale = 110.31355237738288;
 	scale = 147.9914898443863;
-//
-//// New params from Weibull distn
-//	shape = 1.458373346052431;
-//	scale = 11.421199374710469;
-//	loc = 69.95002342612815;
 
 	// Get focal nest individuals
 	focal = p1.individuals[p1.individuals.tag == individual.tag];
 	focal = focal[focal.pedigreeID != individual.pedigreeID]; //omit self to prevent INF interaction distances
-
-//	// Draw a sample from the Weibull distribution
-//	do {
-//    	wdz_sample_size_uts = rweibull(1, shape, scale);
-//    	wdz_sample_size = asInteger(wdz_sample_size_uts + loc);
-//	} while (wdz_sample_size < 0); // Optional: guard against negative results
 	
 	found = F;
 	for (i in seq(0,5)) {//try to find low enough wdz_sample_size 5x
@@ -523,7 +444,6 @@ fitnessEffect(p1) {
 		while (wdz_sample_size <= 0);
 		if (size(focal) >= wdz_sample_size) {
 			found = T;
-//			catn(i + " Found, wdz_sample_size: " + wdz_sample_size + " focal: " + size(focal));
 			break; //quit the loop
 		}
 	}
@@ -532,108 +452,31 @@ fitnessEffect(p1) {
 		wdz_sample_size = size(focal); //sample size just nest size, suitable value from beta distn could not be found
 	}
 
-	
-//	
-	//if nest size is smaller than desired sample size
-//	if (size(focal) <= wdz_sample_size) {
-//		catn("nest too small; new size: ");
-//		catn(size(focal));
-//	wdz = focal; //entire nest is sample
-//		}
-//		
-//	else {
-//		wdz_sample = sample(focal, wdz_sample_size, replace=F);
-////		catn("nest sample drawn: ");
-////		catn(wdz_sample_size);
-//		}
-
 	wdz_sample = sample(focal, wdz_sample_size, replace=F);
 
-//	//tracking mutation location
-//	ind_loc = individual.spatialPosition;
-////	wdz = i1.nearestNeighbors(individual, size(p1.individuals)+1);
-//
-//	//section commented 06/16/25
-//	if (wdz_size_thresh > 100)
-//		wdz_size_thresh = 100;
-////	catn("WDZ size: " + size(wdz));
-//	
-//	if (size(wdz) < wdz_size_thresh) {
-//		wdz_sample = wdz; //too small, no sample
-//	}
-//	else {
-//		wdz_sample = sample(wdz, wdz_size_thresh, replace=F); //for larger wdz sizes, caretaking threshold of 100 inds (if size exceeds 100)
-//	} 
-
-//	wdz_sample = wdz;
-//	catn("WDZ size: " + size(wdz_sample));
-//	catn(size(wdz_sample));
-	
-//	catn("number of inds in wdz: " + size(wdz_sample));
-//	total_wdz_alt_muts = wdz_sample.genomes.mutationsOfType(m4);
-//	total_wdz_self_muts = wdz_sample.genomes.mutationsOfType(m4);
-//	catn("alt:self muts: " + length(total_wdz_alt_muts) / length(total_wdz_self_muts));
-	
-//	fitnessEffect = 1.0;
-//	weight = 0.05;
-
-//	for (mut in total_wdz_alt_muts) { //focal ind gets same fitness hit as from own mutations
-////		fitnessEffect = fitnessEffect * (1 + 0.002*abs(mut.selectionCoeff));
-//		fitnessEffect = fitnessEffect * (1 + weight*abs(alt_scaling_factor));
-//	}
-//	for (mut in total_wdz_self_muts) {
-////		fitnessEffect = fitnessEffect * (1 - 0.002*abs(mut.selectionCoeff));
-//		fitnessEffect = fitnessEffect * (1 - weight*abs(alt_scaling_factor));
-//	}
-
-
-		//added 02/24/25
+//added 02/24/25
 	total_strengths = i1.interactionDistance(individual, wdz_sample);
-//	catn("dists:");
-//	catn(total_strengths);
 	
 	//getting wdz_sample vector of I(contains m4) 	
 	muts = wdz_sample.countOfMutationsOfType(m4);
 	
 	// counting the unique number of m4 mutations contained by each individual in wdz_sample 
 	//can't just use countOfMutationsOfType() bc this double counts if the ind is homozygous
-	
-/* This code is prohibitively slow
-	resultVector = rep(0, size(muts));
-
-// Loop through the count vector
-	for (i in seqAlong(muts)) {
-    	if (muts[i] > 0) {
-        // If count > 0, get the corresponding individual and count their unique m4 mutations
-        	ind = wdz_sample[i];
-        	resultVector[i] = size(ind.uniqueMutationsOfType(m4));
-    	}
-    // If count = 0, the result remains 0 (as initialized)
-	}
-*/
 
 	// Calculate weights
 	if (size(total_strengths) > 0) {
 		// Calculate weights (inverting the distances so that the closest ind gets max weight)
 		invertedDistances = max(total_strengths) - total_strengths + min(total_strengths);
 		weights = invertedDistances / max(invertedDistances);
-//		weights = total_strengths / max(total_strengths);
-//		catn("weights: ");
-//		catn(weights);
 
-		// Calculate the weighted sum
-//		x = asFloat(sum(resultVector * (1 + weights)));
+	// Calculate the weighted sum
 		x = asFloat(sum(muts * (1 + weights)));
 	}
 	
 	else {
 		//return unweighted sum instead
-//		x = asFloat(sum(resultVector));
 		x = asFloat(sum(muts));
 	}
-	
-//	// Calculate x as the sum of fitness values of nearby individuals
-//   x = size(wdz_sample.uniqueMutationsOfType(m4));
    
    // Set parameters
    maxFitness = 1.0;  // Maximum additional fitness
@@ -650,9 +493,7 @@ fitnessEffect(p1) {
 //   catn(fitnessEffect);
 	
 	return fitnessEffect;
-	
 }
-
 
 survival()
 {
@@ -699,18 +540,6 @@ late() {
 	new_males = p1000.subsetIndividuals(maxAge=0);
 	defineGlobal("fitness_after", size(new_queens)+size(new_males));
 }
-/*
-10:1000 late() {
-
-	if (fitness_after / fitness_before > 0.90) { //adaptively modify fitness scaling
-		defineGlobal("fitnessScale", fitnessScale*0.9);
-	}
-	if (fitness_after / fitness_before < 0.80) { //adaptively modify fitness scaling
-		defineGlobal("fitnessScale", fitnessScale*1.1);
-	}
-}
-
-*/
 
 late() {
 	if (sim.cycle % 100 == 0) {
